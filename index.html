@@ -11,8 +11,6 @@ html,body{margin:0;background:#fff;color:var(--ink);font:16px/1.25 "Times New Ro
 html,body{height:100%;overflow:hidden}
 /* laid out at this width, then the whole page is scaled to fit its window or iframe (see fit() in the script) */
 #app{position:absolute;top:0;left:0;width:380px;padding:6px 8px;transform-origin:0 0}
-#full{position:absolute;top:9px;right:12px;font-size:14px;color:var(--accent);text-decoration:none}
-#full:hover{text-decoration:underline}
 /* centered on the plot box, which starts 56px from the left (44px for the Kiel diagrams) and ends 6px from the right */
 h1,.bar,.key,#nights{justify-content:center;padding-left:56px;padding-right:6px}
 .kiel h1,.kiel .bar,.kiel .key{padding-left:44px}
@@ -41,12 +39,27 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 .cell{cursor:pointer;outline:none}
 .cell .bg{fill:#fff}
 .cell:hover .bg,.cell:focus-visible .bg{fill:#f1ebfa}
+/* wide layout, for a frame that is wider than tall, such as the iPoster's: buttons in a column at the left, plot at the right */
+.wide{padding:5px 6px}
+.wide h1,.wide .bar,.wide .key,.wide #nights{width:110px;padding:0;margin:0 0 5px}
+.wide h1{font-size:21px;line-height:1.1}
+.wide .bar{flex-direction:column;align-items:stretch;gap:5px}
+.wide button,.wide select{min-height:27px;padding:0 6px;font-size:16px;text-align:center}
+.wide #title{margin:0;text-align:center;font-size:15px;line-height:1.1}
+.wide .key{flex-direction:column;align-items:flex-start;gap:3px;white-space:normal;line-height:1.05}
+.wide .key span{flex:initial}
+.wide .key svg{flex:none}
+.wide #nights{display:grid;grid-template-columns:1fr;gap:3px}
+.wide #nights.many{grid-template-columns:1fr 1fr}
+.wide #nights button{min-height:22px;font-size:14px;padding:0 2px}
+.wide #nights.many button{font-size:11px}
+.wide .plot{position:absolute;left:120px;right:4px;top:4px}
+.small .cell .name{font-size:11px}
 </style>
 </head>
 <body>
 <div id="app">
   <h1>Hα Viewer</h1>
-  <a id="full" target="_blank" rel="noopener">full size ↗</a>
   <div class="bar" id="menu"><select id="cluster" aria-label="Cluster"></select><button id="tokiel" type="button">Kiel diagrams</button></div>
   <div class="bar" id="top"><button id="back" type="button">← Back</button><div id="title"></div></div>
   <div class="key" id="key"><span id="kv"><svg width="13" height="13" aria-hidden="true"><path d="M6.5 .5L12.5 6.5L6.5 12.5L.5 6.5Z" fill="#7a3fc4"/></svg>changes: click to see its nights</span><span id="kg"><svg width="24" height="6" aria-hidden="true"><path d="M1 3H23" stroke="#8a8a8a" stroke-width="1.6" stroke-dasharray="1.5 3.5"/></svg>sky line removed</span></div>
@@ -68,18 +81,25 @@ const hue = i => {                                     // hottest blue, coolest 
   return `rgb(${a.map((x, k) => Math.round(x + (b[k] - x) * u))})`;
 };
 // scale the page to its window or iframe: always the full width of the layout, and between 640 and 900 px of it in height
-let tall = 640;
+// A frame that is wider than tall gets the wide layout, which fills the whole frame. It is 220 px high in a
+// small frame, so the text stays large, and up to 620 px high in full screen, where there is room for detail.
+let tall = 640, wide = false, small = false;
 function fit() {
-  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight, k = Math.min(w / 380, h / 640);
-  tall = Math.min(h / k, 900);
-  $("app").style.transform = `translate(${(w - 380 * k) / 2}px, 0) scale(${k})`;
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+  wide = w > h * 1.25;
+  const H = Math.max(220, Math.min(220 + (h - 200) * .8, 620)), k = wide ? Math.min(h / H, w / (H * 1.25)) : Math.min(w / 380, h / 640);
+  const W = wide ? w / k : 380;
+  small = wide && H < 400;
+  tall = wide ? h / k : Math.min(h / k, 900);
+  const a = $("app"); a.classList.toggle("wide", wide); a.classList.toggle("small", small); a.style.width = W + "px";
+  a.style.transform = `translate(${(w - W * k) / 2}px, 0) scale(${k})`;
 }
 function frame() {
   const v = $("plot"), w = v.clientWidth, h = v.clientHeight, l = 56, t = 4, r = w - 6, b = h - 40;
   v.replaceChildren(); v.setAttribute("viewBox", `0 0 ${w} ${h}`);
   const x = q => l + (q - WIN[0]) / (WIN[1] - WIN[0]) * (r - l);
   el(v, "path", {class: "ha", d: `M${x(HA)} ${t + 30}V${b}`});       // H-alpha at rest, behind the spectra
-  el(v, "text", {x: x(HA), y: t + 24, "text-anchor": "middle", "font-size": 15, fill: "var(--ink2)"}, "Hα");
+  el(v, "text", {x: x(HA), y: t + (small ? 21 : 24), "text-anchor": "middle", "font-size": 15, fill: "var(--ink2)"}, "Hα");
   return {v, l, t, r, b, x};
 }
 // the measured spectrum, and separately a straight link across each removed sky line
@@ -99,9 +119,13 @@ const dotted = (p, gap) => { if (gap) el(p, "path", {d: gap, fill: "none", style
 // box, major and minor ticks pointing in, numbers on major ticks only
 function axes({v, l, t, r, b, x}, y) {
   const g = el(v, "g", {class: "axis"}); let d = `M${l} ${t}H${r}V${b}H${l}Z`;
-  const each = (a, f) => { for (let k = Math.ceil(a.lo / a.minor - 1e-6); k <= a.hi / a.minor + 1e-6; k++) f(k * a.minor, k % Math.round(a.major / a.minor) === 0); };
+  const each = (a, f) => { for (let k = Math.ceil(a.lo / a.minor - 1e-6); k <= a.hi / a.minor + 1e-6; k++) f(k * a.minor, k % Math.round(a.major / a.minor) === 0); }, drawn = [];
   each({lo: WIN[0], hi: WIN[1], major: 1, minor: .5}, q => { const p = x(q), big = LABELS.includes(q), n = big ? 9 : 5; d += `M${p} ${b}v${-n}M${p} ${t}v${n}`; if (big) el(g, "text", {x: p, y: b + 16, "text-anchor": "middle"}, q); });
-  each(y, (q, big) => { const p = y.pos(q), n = big ? 9 : 5; d += `M${l} ${p}h${n}M${r} ${p}h${-n}`; if (big && (!y.skip || !y.skip.has(q))) el(g, "text", {x: l - 6, y: p + 5, "text-anchor": "end"}, y.fmt(q)); });
+  each(y, (q, big) => {
+    const p = y.pos(q), n = big ? 9 : 5;
+    if (small && y.kept && !y.kept.includes(q) && [...drawn, ...y.kept.map(y.pos)].some(u => Math.abs(u - p) < 3)) return;      // no room for this tick
+    drawn.push(p); d += `M${l} ${p}h${n}M${r} ${p}h${-n}`; if (big && (!y.skip || !y.skip.has(q))) el(g, "text", {x: l - 6, y: p + 5, "text-anchor": "end"}, y.fmt(q));
+  });
   el(g, "path", {d});
   el(g, "text", {class: "name", x: (l + r) / 2, y: b + 35, "text-anchor": "middle"}, "Wavelength (Å)");
   return el(g, "text", {class: "name", transform: `translate(13 ${(b + t) / 2}) rotate(-90)`, "text-anchor": "middle"}, y.name);
@@ -110,16 +134,18 @@ function axes({v, l, t, r, b, x}, y) {
 
 // ---- waterfall: one spectrum per star, coolest on top ----
 function drawFall() {
-  const p = frame(), s = C[cluster], n = s.length, H = p.b - p.t; let gaps = false;
-  const k = Math.min(H / (n * .2 + 1.35), 90), gap = n > 1 ? (H - k * 1.35) / (n - 1) : 0;     // k: pixels per unit of flux
-  const level = i => p.b - k * .85 - i * gap, mx = p.r - 16;
+  const p = frame(), s = C[cluster], n = s.length, H = p.b - p.t - (small ? 14 : 0); let gaps = false;
+  const k = Math.min(H / (n * (wide ? .1 : .2) + 1.35), 90), gap = n > 1 ? (H - k * 1.35) / (n - 1) : 0;     // k: pixels per unit of flux
+  const level = i => p.b - k * .85 - i * gap, mx = p.r - 16, marks = [];
   s.forEach((q, i) => {
     const g = q.v ? el(p.v, "g", {class: "star", tabindex: 0, role: "button", "aria-label": `${q.t} K star that changes, show its nights`}) : p.v;
     const c = trace(q.e[q.b].f, p.x, u => level(i) - (u - 1) * k);
     gaps = dotted(g, c.gap) || gaps;
-    el(g, "path", {class: "curve", d: c.d, fill: "none", stroke: hue(i), "stroke-width": 1.2});
+    el(g, "path", {class: "curve", d: c.d, fill: "none", stroke: hue(i), "stroke-width": small ? .9 : 1.2});
     if (!q.v) return;
-    el(g, "path", {class: "mark", d: `M${mx} ${level(i) - 5.5}l5.5 5.5l-5.5 5.5l-5.5 -5.5Z`, fill: "var(--accent)", stroke: "#fff", "stroke-width": .8});
+    let m = 0; while (marks.some(u => u[0] === m && Math.abs(u[1] - level(i)) < 9)) m++;      // crowded diamonds go side by side
+    marks.push([m, level(i)]);
+    el(g, "path", {class: "mark", d: `M${mx - m * 12} ${level(i) - 5.5}l5.5 5.5l-5.5 5.5l-5.5 -5.5Z`, fill: "var(--accent)", stroke: "#fff", "stroke-width": .8});
   });
   // click areas on top: each changing star owns the strip nearest to it, across the whole plot, up to 12 px away
   const v = s.map((q, i) => i).filter(i => s[i].v), stars = p.v.querySelectorAll(".star");
@@ -133,10 +159,10 @@ function drawFall() {
   // a tick every 100 K, with smaller ones between; where labels would touch, the rounder temperature keeps its label
   const lo = s[n - 1].t, hi = s[0].t, major = 100, all = [], kept = [], skip = new Set();
   for (let q = Math.ceil(lo / major) * major; q <= hi; q += major) all.push(q);
-  for (const step of [500, 200, 100]) for (const q of all) if (q % step === 0 && !kept.includes(q)) { if (kept.every(u => Math.abs(at(u) - at(q)) >= 17)) kept.push(q); }
+  for (const step of [500, 200, 100]) for (const q of all) if (q % step === 0 && !kept.includes(q)) { if (kept.every(u => Math.abs(at(u) - at(q)) >= (small ? 22 : 17))) kept.push(q); }
   all.forEach(q => { if (!kept.includes(q)) skip.add(q); });
   const roomy = m => { for (let q = Math.ceil(lo / m) * m; q + m <= hi; q += m) if (Math.abs(at(q) - at(q + m)) < 3) return false; return true; };
-  const name = axes(p, {lo, hi, major, minor: [25, 50].find(roomy) || major, pos: at, fmt: q => q, skip, name: "T"});
+  const name = axes(p, {lo, hi, major, minor: [25, 50].find(roomy) || major, pos: at, fmt: q => q, skip, kept, name: "T"});
   el(name, "tspan", {dy: 4, "font-size": 12}, "eff"); el(name, "tspan", {dy: -4}, " (K)");
   $("kv").hidden = !v.length; $("kg").hidden = !gaps;
 }
@@ -144,8 +170,9 @@ function drawFall() {
 // ---- one star: all its nights, the chosen one in color ----
 function drawStar() {
   const s = C[cluster][star];
-  $("title").textContent = `${cluster}, ${s.t} K`;
-  $("nights").replaceChildren(...s.e.map((e, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = e.d; b.setAttribute("aria-pressed", i === night); b.onclick = () => { night = i; draw(); $("nights").children[i].focus({preventScroll: true}); }; return b; }));
+  $("title").textContent = `${cluster}, ${s.t}\u00a0K`;
+  $("nights").replaceChildren(...s.e.map((e, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = e.d; b.setAttribute("aria-pressed", i === night); if (small && s.e.length > 3) b.textContent = e.d.slice(2); b.onclick = () => { night = i; draw(); $("nights").children[i].focus({preventScroll: true}); }; return b; }));
+  $("nights").classList.toggle("many", small && s.e.length > 3);
   const p = frame();
   let top = 1.2, gaps = false;
   for (const e of s.e) e.f.forEach((q, i) => { const l = DATA.lam0 + i * DATA.dlam; if (q != null && l >= WIN[0] && l <= WIN[1]) top = Math.max(top, q / 1000 + .05); });
@@ -156,15 +183,16 @@ function drawStar() {
   s.e.forEach((e, i) => { if (i !== night) one(e, "#a9a9a9", 1.3); });
   one(s.e[night], hue(star), 2.4);
   axes(p, {lo: 0, hi: top, major: .5, minor: .1, pos: y, fmt: q => q.toFixed(1), name: "Normalized flux"});
-  if (gaps) el(p.v, "text", {x: p.l + 12, y: p.b - 14, "font-size": 14, fill: "var(--ink2)"}, "dotted: sky line removed");
+  $("key").hidden = !(wide && gaps); $("kv").hidden = true; $("kg").hidden = false;      // the wide layout has room for the key beside the plot
+  if (gaps && !wide) el(p.v, "text", {x: p.l + 12, y: p.b - 14, "font-size": 14, fill: "var(--ink2)"}, "dotted: sky line removed");
 }
 
 // ---- Kiel diagrams of every cluster, shown by the button ----
 const FLAGS = {quiet: ["#008a17", "Quiet"], unsure: ["#666666", "Unsure"], basal: ["#257de0", "Basal"], active: ["#ec4647", "Active"]};   // drawn in this order
 const dot = (p, f, x, y, k = 1) => f === "active" || f === "basal"
   ? el(p, "circle", {cx: x, cy: y, r: 3.2 * k, fill: FLAGS[f][0]})
-  : el(p, "circle", {cx: x, cy: y, r: 2.4 * k, fill: "none", stroke: FLAGS[f][0], "stroke-width": 1.2});
-const ring = (p, x, y) => el(p, "path", {d: `M${x} ${y - 7}l7 7l-7 7l-7 -7Z`, style: "fill:none;stroke:var(--accent);stroke-width:1.6"});
+  : el(p, "circle", {cx: x, cy: y, r: 2.4 * k, fill: "none", stroke: FLAGS[f][0], "stroke-width": k < 1 ? .8 : 1.2});
+const ring = (p, x, y, s = 7) => el(p, "path", {d: `M${x} ${y - s}l${s} ${s}l${-s} ${s}l${-s} ${-s}Z`, style: `fill:none;stroke:var(--accent);stroke-width:${s < 7 ? 1 : 1.6}`});
 for (const f of ["active", "basal", "quiet", "unsure", "var"]) {
   if (f !== "var" && !Object.values(DATA.kiel).flat().some(q => q[2] === f)) continue;      // no star has this flag
   const s = document.createElement("span"), v = document.createElementNS(NS, "svg"); v.setAttribute("width", 16); v.setAttribute("height", 16);
@@ -184,9 +212,9 @@ function drawKiel() {
     for (let k = Math.ceil(T[1] / 100); k * 100 <= T[0]; k++) { const p = x(k * 100), big = k % 5 === 0, n = big ? 8 : 4; d += `M${p} ${b}v${-n}M${p} ${t}v${n}`; if (big && i + cols >= names.length && p > l + 18 && p < r - 18 && (pw > 115 || k % 10 === 0)) el(g, "text", {x: p, y: b + 16, "text-anchor": "middle"}, k * 100); }
     for (let k = Math.ceil(G[1] * 5); k <= G[0] * 5; k++) { const p = y(k / 5), big = k % 5 === 0, n = big ? 8 : 4; d += `M${l} ${p}h${n}M${r} ${p}h${-n}`; if (big && i % cols === 0) el(g, "text", {x: l - 7, y: p + 5, "text-anchor": "end"}, k / 5); }
     el(g, "path", {d});
-    for (const f in FLAGS) for (const q of DATA.kiel[c]) if (q[2] === f) dot(g, f, x(q[0]), y(q[1]));
-    for (const q of DATA.kiel[c]) if (q[3]) ring(g, x(q[0]), y(q[1]));
-    el(g, "text", {class: "name", x: r - 9, y: b - 10, "text-anchor": "end", "font-weight": 600}, c);
+    for (const f in FLAGS) for (const q of DATA.kiel[c]) if (q[2] === f) dot(g, f, x(q[0]), y(q[1]), small ? .55 : 1);
+    for (const q of DATA.kiel[c]) if (q[3]) ring(g, x(q[0]), y(q[1]), small ? 4 : 7);
+    el(g, "text", {class: "name", x: r - (small ? 6 : 9), y: b - (small ? 7 : 10), "text-anchor": "end", "font-weight": 600}, c);
     g.onclick = () => show("fall", c); g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show("fall", c); } };
   });
   const a = el(v, "g", {class: "axis"}), m = el(a, "text", {class: "name", x: (L + w) / 2, y: h - 5, "text-anchor": "middle"}, "T");
@@ -197,8 +225,8 @@ function drawKiel() {
 // ---- switching: "fall" waterfall, "star" nights of one star, "kiel" all clusters ----
 function draw() {
   fit();
-  const room = tall - $("plot").parentNode.offsetTop - 6;                       // the plot takes the height that is left
-  $("plot").style.height = (view === "star" ? Math.min(room, 480) : room) + "px";
+  const room = wide ? tall - 8 : tall - $("plot").parentNode.offsetTop - 6;                       // the plot takes the height that is left
+  $("plot").style.height = (view === "star" && !wide ? Math.min(room, 480) : room) + "px";
   ({fall: drawFall, star: drawStar, kiel: drawKiel})[view]();
 }
 function show(v, c, i) {
@@ -214,7 +242,6 @@ $("cluster").onchange = () => show("fall", $("cluster").value);
 $("tokiel").onclick = () => show("kiel");
 $("back").onclick = () => show("fall");
 addEventListener("resize", draw);
-$("full").href = location.href; $("full").hidden = window === top;      // only inside the poster
 show("fall");
 </script>
 </body>

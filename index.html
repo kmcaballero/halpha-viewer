@@ -8,16 +8,19 @@
 :root{--ink:#191919;--ink2:#5c5c5c;--accent:#7a3fc4}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:#fff;color:var(--ink);font:16px/1.25 "Times New Roman",Times,"Liberation Serif",serif}
-/* the viewer is at most this wide, and as tall as its plot (see HEIGHT in the script) */
-#app{width:100%;max-width:480px;margin:0 auto;padding:6px 8px}
+html,body{height:100%;overflow:hidden}
+/* laid out at this width, then the whole page is scaled to fit its window or iframe (see fit() in the script) */
+#app{position:absolute;top:0;left:0;width:380px;padding:6px 8px;transform-origin:0 0}
+#full{position:absolute;top:9px;right:12px;font-size:14px;color:var(--accent);text-decoration:none}
+#full:hover{text-decoration:underline}
 /* centered on the plot box, which starts 56px from the left (44px for the Kiel diagrams) and ends 6px from the right */
 h1,.bar,.key,#nights{justify-content:center;padding-left:56px;padding-right:6px}
 .kiel h1,.kiel .bar,.kiel .key{padding-left:44px}
 h1{margin:2px 0 4px;font-size:24px;font-weight:600;text-align:center}
 [hidden]{display:none!important}
 .bar{display:flex;align-items:center;gap:6px;min-height:36px}
-.key{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;min-height:26px;font-size:15px;color:var(--ink2)}
-.key span{display:inline-flex;align-items:center;gap:5px}
+.key{display:flex;white-space:nowrap;align-items:center;gap:10px;min-height:26px;font-size:14px;color:var(--ink2)}
+.key span{display:inline-flex;flex:none;align-items:center;gap:5px}
 .plot svg{width:100%;display:block;touch-action:manipulation}
 button,select{font:inherit;color:var(--ink);background:#fff;border:1px solid #bdbdbd;border-radius:7px;min-height:34px;padding:0 10px;cursor:pointer}
 button:hover,select:hover{border-color:var(--accent)}
@@ -43,6 +46,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outlin
 <body>
 <div id="app">
   <h1>Hα Viewer</h1>
+  <a id="full" target="_blank" rel="noopener">full size ↗</a>
   <div class="bar" id="menu"><select id="cluster" aria-label="Cluster"></select><button id="tokiel" type="button">Kiel diagrams</button></div>
   <div class="bar" id="top"><button id="back" type="button">← Back</button><div id="title"></div></div>
   <div class="key" id="key"><span id="kv"><svg width="13" height="13" aria-hidden="true"><path d="M6.5 .5L12.5 6.5L6.5 12.5L.5 6.5Z" fill="#7a3fc4"/></svg>changes: click to see its nights</span><span id="kg"><svg width="24" height="6" aria-hidden="true"><path d="M1 3H23" stroke="#8a8a8a" stroke-width="1.6" stroke-dasharray="1.5 3.5"/></svg>sky line removed</span></div>
@@ -63,8 +67,13 @@ const hue = i => {                                     // hottest blue, coolest 
   const s = C[cluster], u = (s[0].t - s[i].t) / Math.max(s[0].t - s[s.length - 1].t, 1), a = [79, 134, 232], b = [230, 40, 165];
   return `rgb(${a.map((x, k) => Math.round(x + (b[k] - x) * u))})`;
 };
-// plot height in pixels: 15 per star in the waterfall, fixed for the other two
-const HEIGHT = {fall: () => Math.max(C[cluster].length * 15 + 130, 400), star: () => 380, kiel: () => 500};
+// scale the page to its window or iframe: always the full width of the layout, and between 640 and 900 px of it in height
+let tall = 640;
+function fit() {
+  const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight, k = Math.min(w / 380, h / 640);
+  tall = Math.min(h / k, 900);
+  $("app").style.transform = `translate(${(w - 380 * k) / 2}px, 0) scale(${k})`;
+}
 function frame() {
   const v = $("plot"), w = v.clientWidth, h = v.clientHeight, l = 56, t = 4, r = w - 6, b = h - 40;
   v.replaceChildren(); v.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -126,8 +135,8 @@ function drawFall() {
   for (let q = Math.ceil(lo / major) * major; q <= hi; q += major) all.push(q);
   for (const step of [500, 200, 100]) for (const q of all) if (q % step === 0 && !kept.includes(q)) { if (kept.every(u => Math.abs(at(u) - at(q)) >= 17)) kept.push(q); }
   all.forEach(q => { if (!kept.includes(q)) skip.add(q); });
-  let near = 1e9; for (let q = Math.ceil(lo / 25) * 25; q + 25 <= hi; q += 25) near = Math.min(near, Math.abs(at(q) - at(q + 25)));
-  const name = axes(p, {lo, hi, major, minor: near >= 3 ? 25 : 50, pos: at, fmt: q => q, skip, name: "T"});
+  const roomy = m => { for (let q = Math.ceil(lo / m) * m; q + m <= hi; q += m) if (Math.abs(at(q) - at(q + m)) < 3) return false; return true; };
+  const name = axes(p, {lo, hi, major, minor: [25, 50].find(roomy) || major, pos: at, fmt: q => q, skip, name: "T"});
   el(name, "tspan", {dy: 4, "font-size": 12}, "eff"); el(name, "tspan", {dy: -4}, " (K)");
   $("kv").hidden = !v.length; $("kg").hidden = !gaps;
 }
@@ -185,23 +194,27 @@ function drawKiel() {
   el(a, "text", {class: "name", transform: `translate(13 ${(h - B) / 2}) rotate(-90)`, "text-anchor": "middle"}, "log g");
 }
 
-let scroll = 0;                                        // where the waterfall was, to come back to it
 // ---- switching: "fall" waterfall, "star" nights of one star, "kiel" all clusters ----
-function draw() { $("plot").style.height = HEIGHT[view]() + "px"; ({fall: drawFall, star: drawStar, kiel: drawKiel})[view](); }
+function draw() {
+  fit();
+  const room = tall - $("plot").parentNode.offsetTop - 6;                       // the plot takes the height that is left
+  $("plot").style.height = (view === "star" ? Math.min(room, 480) : room) + "px";
+  ({fall: drawFall, star: drawStar, kiel: drawKiel})[view]();
+}
 function show(v, c, i) {
-  if (view === "fall") scroll = c && c !== cluster ? 0 : scrollY;
   view = v; if (c) cluster = c; if (i != null) { star = i; night = 0; }
   $("cluster").value = cluster; $("title").textContent = "";
   $("menu").hidden = $("key").hidden = v !== "fall"; $("top").hidden = v === "fall";
   $("kielkey").hidden = v !== "kiel"; $("nights").hidden = v !== "star";
   $("app").className = v;
-  draw(); scrollTo(0, v === "fall" ? scroll : 0);
+  draw();
 }
 $("cluster").append(...Object.keys(C).map(c => new Option(c, c)));
-$("cluster").onchange = () => { show("fall", $("cluster").value); scrollTo(0, 0); };
+$("cluster").onchange = () => show("fall", $("cluster").value);
 $("tokiel").onclick = () => show("kiel");
 $("back").onclick = () => show("fall");
 addEventListener("resize", draw);
+$("full").href = location.href; $("full").hidden = window === top;      // only inside the poster
 show("fall");
 </script>
 </body>
